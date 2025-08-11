@@ -1,0 +1,22 @@
+ollama_url: "http://127.0.0.1:11434/api/generate"
+ollama_model: "deepseek-r1:8b"
+
+# STT
+use_whispercpp: true
+whispercpp_bin: "./whisper.cpp/main"      # path to whisper.cpp binary
+whispercpp_model: "models/ggml-base.en.bin"
+
+# VOSK fallback model (for partials / wake-phrase detection)
+vosk_model_path: "models/vosk-model-small-en-us-0.15"
+
+# Wakeword
+use_porcupine: false
+porcupine_ppn: "porcupine/hey_deepseek.ppn"
+picovoice_access_key: ""
+
+# TTS
+use_coqui_tts: true
+coqui_model_name: "tts_models/en/vctk/vits"
+
+# audio
+sample_rate: 16000

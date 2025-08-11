@@ -1,0 +1,15 @@
+fastapi
+uvicorn[standard]
+websockets
+requests
+soundfile
+numpy
+PyAudio
+python-dotenv
+pyyaml
+TTS
+pyttsx3
+vosk
+playsound
+websocket-client
+python-multipart

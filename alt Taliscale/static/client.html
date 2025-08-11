@@ -1,0 +1,126 @@
+<!doctype html>
+<html>
+<head>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta charset="utf-8">
+  <title>DeepSeek - Mobile Client</title>
+  <style>
+    body{font-family:system-ui,Helvetica,Arial;margin:12px}
+    .big{font-size:1.2rem;padding:12px;margin:8px;}
+    #talk{font-size:1.6rem;padding:18px 24px;border-radius:12px;background:#0b84ff;color:white;border:none}
+    #log{white-space:pre-wrap;background:#f6f8fa;padding:8px;border-radius:8px;height:220px;overflow:auto}
+  </style>
+</head>
+<body>
+  <h2>DeepSeek (Mobile)</h2>
+  <div>
+    <label>Backend token (paste once): <input id="token" style="width:60%"></label>
+  </div>
+  <div style="margin-top:10px;">
+    <button id="talk" class="big">🎤 Hold to Talk</button>
+    <button id="send" class="big" disabled>Send Finalize</button>
+  </div>
+  <div id="log"></div>
+  <audio id="player" controls></audio>
+<script>
+const logEl=document.getElementById('log');
+const player=document.getElementById('player');
+const talkBtn=document.getElementById('talk');
+const sendBtn=document.getElementById('send');
+const tokenInput=document.getElementById('token');
+let ws;
+let audioBuffer=[];
+let mediaStream, audioCtx, processor, source;
+const sampleRate=16000;
+
+function log(msg){ logEl.innerText += msg + "\n"; logEl.scrollTop = logEl.scrollHeight; }
+
+function to16BitPCM(float32Array){
+  const l = float32Array.length;
+  const buf = new ArrayBuffer(l*2);
+  const view = new DataView(buf);
+  let offset=0;
+  for(let i=0;i<l;i++,offset+=2){
+    let s = Math.max(-1, Math.min(1, float32Array[i]));
+    view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+  }
+  return buf;
+}
+
+function startWS(){
+  const token = tokenInput.value.trim();
+  if(!token){ alert("Paste API token first"); return false; }
+  const loc = window.location;
+  const host = loc.hostname + (loc.port ? ":"+loc.port : "");
+  const proto = (loc.protocol === 'https:') ? 'wss' : 'ws';
+  const url = `${proto}://${host}/ws?token=${token}`;
+  ws = new WebSocket(url);
+  ws.binaryType = 'arraybuffer';
+  ws.onopen = ()=> { log("WS open"); sendBtn.disabled=false; }
+  ws.onmessage = (ev)=>{
+    try{
+      const o = JSON.parse(ev.data);
+      if(o.type==='transcript') log("[transcript] "+o.text);
+      else if(o.type==='llm_text') log("[llm] "+o.text);
+      else if(o.type==='audio'){
+        log("[audio received] playing");
+        const binary = atob(o.data_base64);
+        const len = binary.length;
+        const bytes = new Uint8Array(len);
+        for(let i=0;i<len;i++) bytes[i]=binary.charCodeAt(i);
+        const blob = new Blob([bytes], {type:'audio/wav'});
+        player.src = URL.createObjectURL(blob);
+        player.play();
+      } else log(JSON.stringify(o));
+    }catch(e){ log("non-json:"+ev.data.slice(0,200)); }
+  };
+  ws.onclose = ()=> log("WS closed");
+  ws.onerror = (e)=> log("WS error");
+  return true;
+}
+
+async function startRecording(){
+  if(!startWS()) return;
+  audioBuffer=[];
+  mediaStream = await navigator.mediaDevices.getUserMedia({audio:true});
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)({sampleRate: sampleRate});
+  source = audioCtx.createMediaStreamSource(mediaStream);
+  processor = audioCtx.createScriptProcessor(4096,1,1);
+  processor.onaudioprocess = (e)=>{
+    const ch = e.inputBuffer.getChannelData(0);
+    const pcm16 = to16BitPCM(ch);
+    if(ws && ws.readyState === WebSocket.OPEN){
+      ws.send(pcm16);
+    }
+    // also buffer locally if needed
+    audioBuffer.push(pcm16);
+  };
+  source.connect(processor);
+  processor.connect(audioCtx.destination);
+  log("Recording started");
+}
+
+function stopRecording(){
+  try{
+    if(processor) processor.disconnect();
+    if(source) source.disconnect();
+    if(mediaStream) mediaStream.getTracks().forEach(t=>t.stop());
+    if(audioCtx) audioCtx.close();
+  }catch(e){console.warn(e)}
+  log("Recording stopped locally. Press Send Finalize to complete.");
+}
+
+talkBtn.addEventListener('mousedown', async ()=>{ await startRecording(); talkBtn.innerText='Recording...'; });
+talkBtn.addEventListener('mouseup', ()=>{ stopRecording(); talkBtn.innerText='🎤 Hold to Talk'; });
+talkBtn.addEventListener('touchstart', async (e)=>{ e.preventDefault(); await startRecording(); talkBtn.innerText='Recording...'; });
+talkBtn.addEventListener('touchend', (e)=>{ e.preventDefault(); stopRecording(); talkBtn.innerText='🎤 Hold to Talk'; });
+
+sendBtn.addEventListener('click', ()=>{
+  if(!ws || ws.readyState!==WebSocket.OPEN){ log("WS not open"); return; }
+  ws.send(JSON.stringify({cmd:'finalize'}));
+  log("Sent finalize");
+});
+
+</script>
+</body>
+</html>
